@@ -1,0 +1,117 @@
+resources:
+  jobs:
+    sarathi_job:
+      # Bundle clone of the original workspace job "sarathi_job" (job_id 159143512995784).
+      # Distinct name → deploying this bundle never overwrites the original job;
+      # notebooks are cloned copies under this bundle's src/, not the originals.
+      name: sarathi_job_bundle
+      description: Bundle-managed clone of sarathi_job (Paper PE-SL-03). Deployed independently from the original workspace resources.
+      tasks:
+        - task_key: setup
+          disabled: false
+          email_notifications: {}
+          max_retries: 2
+          min_retry_interval_millis: 60000
+          notebook_task:
+            base_parameters:
+              catalog: '{{job.parameters.catalog}}'
+            notebook_path: ../src/00_setup.ipynb
+            source: WORKSPACE
+          retry_on_timeout: true
+          run_if: ALL_SUCCESS
+          timeout_seconds: 600
+          webhook_notifications: {}
+        - task_key: bronze_ingetion
+          depends_on:
+            - task_key: setup
+          disabled: false
+          email_notifications: {}
+          max_retries: 2
+          min_retry_interval_millis: 60000
+          notebook_task:
+            base_parameters:
+              catalog: '{{job.parameters.catalog}}'
+            notebook_path: ../src/01_bronze.ipynb
+            source: WORKSPACE
+          retry_on_timeout: true
+          run_if: ALL_SUCCESS
+          timeout_seconds: 600
+          webhook_notifications: {}
+        - task_key: silver
+          depends_on:
+            - task_key: bronze_ingetion
+          disabled: false
+          email_notifications: {}
+          max_retries: 2
+          min_retry_interval_millis: 60000
+          notebook_task:
+            base_parameters:
+              catalog: '{{job.parameters.catalog}}'
+            notebook_path: ../src/02_silver.py
+            source: WORKSPACE
+          retry_on_timeout: true
+          run_if: ALL_SUCCESS
+          timeout_seconds: 600
+          webhook_notifications: {}
+        - task_key: audits
+          depends_on:
+            - task_key: silver
+          disabled: false
+          email_notifications: {}
+          max_retries: 2
+          min_retry_interval_millis: 60000
+          notebook_task:
+            base_parameters:
+              catalog: '{{job.parameters.catalog}}'
+              event_delivery_number: '{{job.parameters.event_delivery_number}}'
+              job_id: '{{job.id}}'
+              job_name: '{{job.name}}'
+              job_run_id: '{{job.run_id}}'
+            notebook_path: ../src/05_audits.py
+            source: WORKSPACE
+          retry_on_timeout: true
+          run_if: ALL_SUCCESS
+          timeout_seconds: 600
+          webhook_notifications: {}
+        - task_key: gold
+          depends_on:
+            - task_key: audits
+          disabled: false
+          email_notifications: {}
+          environment_key: gold_environment
+          max_retries: 2
+          min_retry_interval_millis: 60000
+          notebook_task:
+            base_parameters:
+              catalog: '{{job.parameters.catalog}}'
+              reference_date: '{{job.parameters.reference_date}}'
+            notebook_path: ../src/04_gold.ipynb
+            source: WORKSPACE
+          retry_on_timeout: true
+          run_if: ALL_SUCCESS
+          timeout_seconds: 600
+          webhook_notifications: {}
+      parameters:
+        # Driven by the bundle's catalog variable (targets in databricks.yml):
+        # dev → sarathi_cat, prod → sarathi_cat (override per target as needed).
+        - name: catalog
+          default: ${var.catalog}
+        # Delivery this run processes — override at run time for each new delivery
+        # (deliveries 1-3 processed so far; the live job's default was left at 2,
+        # so bump it there too, or pass the number explicitly per run).
+        - name: event_delivery_number
+          default: "3"
+        - name: reference_date
+          default: 2026-11-30 23:59:59
+      email_notifications:
+        no_alert_for_skipped_runs: false
+      environments:
+        - environment_key: gold_environment
+          spec:
+            environment_version: "6"
+      max_concurrent_runs: 1
+      performance_target: PERFORMANCE_OPTIMIZED
+      queue:
+        enabled: true
+      timeout_seconds: 0
+      webhook_notifications: {}
